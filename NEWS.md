@@ -1,4 +1,4 @@
-# ggtangle 0.1.4.001
+# ggtangle 0.1.5
 
 + `cnetplot()` again accepts the legacy `categorySize = "pvalue"` style column name for
   plain gene-set lists. R partial-matched the argument onto `categorySizeBy`, so the
