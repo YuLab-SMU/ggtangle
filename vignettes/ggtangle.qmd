@@ -50,6 +50,30 @@ p <- ggplot(net) + geom_edge()
 p
 ```
 
+## Flow chart
+
+A flow chart can be created directly from a `from`/`to` edge list with
+`ggflow()`. The edge list is converted to an igraph object and drawn with
+`geom_edge()`.
+
+```{r}
+flow_data <- data.frame(
+    from = c("A", "A", "A", "B", "C", "F"),
+    to   = c("B", "C", "D", "E", "F", "G")
+)
+
+p1 <- ggflow(flow_data, arrow = arrow(type = "closed")) +
+    ggfun::geom_scatter_rect(fill = NA, color = "black") +
+    geom_text(aes(label = label), size = 10)
+
+p2 <- ggflow(flow_data, arrow = arrow(type = "closed"),
+             layout = igraph::layout_with_fr) +
+    ggfun::geom_scatter_rect(fill = NA, color = "black") +
+    geom_text(aes(label = label), size = 10)
+
+aplot::plot_list(p1, p2)
+```
+
 
 ## Node color and size
 

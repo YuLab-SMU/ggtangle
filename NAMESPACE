@@ -20,6 +20,7 @@ export(geom_label)
 export(geom_point)
 export(geom_segment)
 export(geom_text)
+export(ggflow)
 export(ggplot)
 export(ggsave)
 export(layout_circular)
@@ -29,6 +30,7 @@ export(layout_linear)
 export(td_filter)
 importFrom(ggfun,
   "%<+%",
+  geom_scatter_rect,
   td_filter,
   theme_nothing
 )

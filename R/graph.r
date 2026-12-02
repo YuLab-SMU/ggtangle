@@ -278,6 +278,30 @@ orient_edge_curvature <- function(edge_data) {
     edge_data
 }
 
+# Shorten edge endpoints so arrows stop before node symbols.
+shave_edge_endpoints <- function(edge_data, start_shave = 0, end_shave = 0,
+                                 type_shave = c("proportion", "distance")) {
+    type_shave <- match.arg(type_shave)
+    if (is.null(edge_data) || nrow(edge_data) == 0) return(edge_data)
+    start_shave <- rep_len(start_shave, nrow(edge_data))
+    end_shave <- rep_len(end_shave, nrow(edge_data))
+    dx <- edge_data$x2 - edge_data$x
+    dy <- edge_data$y2 - edge_data$y
+    if (type_shave == "proportion") {
+        start_fraction <- start_shave
+        end_fraction <- end_shave
+    } else {
+        len <- sqrt(dx^2 + dy^2)
+        start_fraction <- ifelse(len > 0, start_shave / len, 0)
+        end_fraction <- ifelse(len > 0, end_shave / len, 0)
+    }
+    edge_data$x <- edge_data$x + dx * start_fraction
+    edge_data$y <- edge_data$y + dy * start_fraction
+    edge_data$x2 <- edge_data$x2 - dx * end_fraction
+    edge_data$y2 <- edge_data$y2 - dy * end_fraction
+    edge_data
+}
+
 #' @importFrom ggplot2 ggplot_add
 #' @importFrom utils modifyList
 #' @method ggplot_add layer_edge
@@ -285,6 +309,10 @@ orient_edge_curvature <- function(edge_data) {
 ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
     params <- object$params
     edge_data <- get_edge_plot_data(object, plot)
+    start_shave <- if (is.null(params$start_shave)) 0 else params$start_shave
+    end_shave <- if (is.null(params$end_shave)) 0 else params$end_shave
+    type_shave <- if (is.null(params$type_shave)) "proportion" else params$type_shave
+    edge_data <- shave_edge_endpoints(edge_data, start_shave, end_shave, type_shave)
     params$data <- edge_data
     
     default_mapping <- aes(
@@ -312,7 +340,7 @@ ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
         params$data <- orient_edge_curvature(params$data)
     }
 
-    special_params <- c("angle_calc", "label_dodge")
+    special_params <- c("angle_calc", "label_dodge", "start_shave", "end_shave", "type_shave")
     geom_params <- params[!names(params) %in% special_params]
     
     layer <- do.call(object$geom, geom_params)
@@ -361,7 +389,7 @@ ggplot_add.layer_edge_text <- function(object, plot, object_name, ...) {
     }
     
     # Remove custom params before calling geom
-    special_params <- c("angle_calc", "label_dodge")
+    special_params <- c("angle_calc", "label_dodge", "start_shave", "end_shave", "type_shave")
     geom_params <- params[!names(params) %in% special_params]
     
     layer <- do.call(object$geom, geom_params)
