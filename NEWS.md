@@ -1,4 +1,4 @@
-# ggtangle 0.1.5.001
+# ggtangle 0.1.6
 
 + `ggflow()` now shortens edge endpoints before drawing arrows so arrowheads do not overlap node symbols; `start_shave`, `end_shave` and `type_shave` control the offsets (2026-12-02, Wed)
 + merge `ggflow()` from the retired **ggflow** package: flow charts are now drawn from `from`/`to` edge lists via `igraph::graph_from_data_frame()`, `ggplot.igraph()` and `geom_edge()`; the tree-based `as.phylo()`/`ggtree()` implementation is dropped. `geom_scatter_rect` is imported from ggfun, not re-exported (2026-12-02, Wed)
