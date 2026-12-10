@@ -2,24 +2,62 @@
 % Please edit documentation in R/graph.r
 \name{geom_edge}
 \alias{geom_edge}
-\title{layer to draw edges of a network}
+\title{Layer to draw edges of a network}
 \usage{
-geom_edge(mapping = NULL, data = NULL, geom = geom_segment, ...)
+geom_edge(
+  mapping = NULL,
+  data = NULL,
+  style = c("segment", "curve", "elbow"),
+  geom = NULL,
+  trim = c("none", "node"),
+  bend = 0.5,
+  bend_spread = 0.08,
+  ...
+)
 }
 \arguments{
 \item{mapping}{aesthetic mapping, default is NULL}
 
 \item{data}{data to plot, default is NULL}
 
-\item{geom}{geometric layer to draw lines}
+\item{style}{edge style, one of \code{"segment"}, \code{"curve"} or \code{"elbow"}.}
 
-\item{...}{additional parameter passed to 'geom'}
+\item{geom}{geometric layer to draw lines. When supplied, it overrides
+\code{style} and the legacy behaviour is used.}
+
+\item{trim}{whether to shorten endpoints. \code{"none"} keeps the endpoints,
+\code{"node"} trims them to the node glyph using \code{rx}/\code{ry} vertex attributes.}
+
+\item{bend}{horizontal position of the elbow, between 0 and 1. A single
+value is staggered across edges so that their vertical runs do not
+overlap; a vector is used as is.}
+
+\item{bend_spread}{amount of staggering applied to \code{bend}.}
+
+\item{...}{additional parameters passed to the geom, e.g. \code{arrow},
+\code{curvature}, \code{start_shave}, \code{end_shave} and \code{type_shave}.}
 }
 \value{
-line segments layer
+edge layer
 }
 \description{
-layer to draw edges of a network
+Edges are drawn between the node coordinates stored in the plot data. The
+default style is a straight segment. \code{style = "curve"} draws a quadratic
+curve, and \code{style = "elbow"} draws an orthogonal two-segment path with a
+shared horizontal (or vertical) run. Arrowheads are drawn at the end of the
+edge, so \code{arrow} is passed through to the geometry.
+}
+\details{
+\code{trim = "node"} shortens both endpoints to the boundary of the node glyph.
+It reads \code{rx} and \code{ry} vertex attributes (radii in data units) and is meant
+for nodes drawn by a glyph layer such as \code{seqcombo::geom_virus()}. When the
+plot is faceted, edges whose two endpoints are not in the same panel are
+dropped, and the remaining edges are dispatched to the panel of their
+endpoints.
+
+Supply \code{geom} to keep full control and restore the previous behaviour
+(\code{geom_segment}, \code{ggfun::geom_bezier}, \code{ggiraph::geom_segment_interactive},
+...); \code{style}, \code{trim} and \code{bend} are then ignored.
 }
 \examples{
 flow_info <- data.frame(from = LETTERS[c(1,2,3,3,4,5,6)],

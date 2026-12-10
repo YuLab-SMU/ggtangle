@@ -413,7 +413,7 @@ subset_cnet_list <- function(x, showCategory) {
         showCategory <- seq(showCategory)
     }
 
-    if (any(showCategory) > n) {
+    if (any(showCategory > n)) {
         msg <- sprintf(
             "any showCategory value that is large than %d will be removed.",
             n

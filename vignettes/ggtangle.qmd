@@ -21,6 +21,7 @@ vignette: >
   %\VignetteDepends{ggrepel}
   %\VignetteDepends{scatterpie}
   %\VignetteDepends{ggnewscale}
+  %\VignetteDepends{ggiraph}
 ---
 
 ggtangle draws networks with the grammar of graphics: a graph is converted
@@ -113,6 +114,10 @@ p2 <- ggflow(flow_data, layout = flow_lr,
 
 plot_list(p1, p2)
 ```
+
+`start_shave` and `end_shave` shorten every edge by a proportion of its
+length before the arrowhead is drawn; use `type_shave = "distance"` to give
+them in data units. `ggflow()` passes these arguments to `geom_edge()`.
 
 ## Node colour and size
 
@@ -212,6 +217,121 @@ p9 <- ggplot(net, layout = net_layout) +
 plot_list(p7, p8, p9, ncol = 3)
 ```
 
+## Edge styles, trimming and facets
+
+`geom_edge()` draws straight segments by default. `style = "curve"` draws a
+quadratic curve, and `style = "elbow"` draws an orthogonal path with the
+arrowhead on its final segment; `bend` (0–1) and `bend_spread` control where
+the elbow turns and how much shared turns are staggered. `trim = "node"`
+shortens both endpoints to the boundary of an elliptical node given by `rx`
+and `ry` vertex attributes, so arrows stop at the node symbol instead of
+running underneath it.
+
+```{r}
+#| fig-height: 4.2
+#| fig-cap: "Straight, curved and elbow edges, all trimmed to the node boundary."
+g <- igraph::graph_from_data_frame(
+    data.frame(from = c("a", "b", "c"), to = c("b", "c", "a")),
+    vertices = data.frame(name = c("a", "b", "c"))
+)
+igraph::V(g)$x <- c(0, 1, 2)
+igraph::V(g)$y <- c(0, 1, 0)
+igraph::V(g)$rx <- .18
+igraph::V(g)$ry <- .18
+
+edge_arrow <- arrow(type = "closed", length = grid::unit(1.6, "mm"))
+
+p1 <- ggplot(g, layout = layout_xy) +
+    geom_edge(trim = "node", arrow = edge_arrow) +
+    geom_point(size = 6, color = node_col)
+p2 <- ggplot(g, layout = layout_xy) +
+    geom_edge(style = "curve", curvature = .3, trim = "node",
+              arrow = edge_arrow) +
+    geom_point(size = 6, color = node_col)
+p3 <- ggplot(g, layout = layout_xy) +
+    geom_edge(style = "elbow", trim = "node", arrow = edge_arrow) +
+    geom_point(size = 6, color = node_col)
+plot_list(p1, p2, p3)
+```
+
+When the plot is faceted, an edge is drawn only in the panel that contains
+both of its endpoints. This is independent of whether the facet is added
+before or after the edge layer.
+
+```{r}
+#| fig-height: 3.6
+#| fig-cap: "Only the edge inside one panel is drawn; the two cross-panel edges are dropped."
+g2 <- igraph::graph_from_data_frame(
+    data.frame(from = c("a", "b", "c"), to = c("b", "c", "a")),
+    vertices = data.frame(name = c("a", "b", "c"))
+)
+igraph::V(g2)$x <- c(0, 0, 1)
+igraph::V(g2)$y <- c(0, 1, .5)
+igraph::V(g2)$group <- c("P1", "P1", "P2")
+
+ggplot(g2, layout = layout_xy) +
+    geom_edge() +
+    geom_point(size = 5, color = node_col) +
+    facet_wrap(~group)
+```
+
+## Edge labels
+
+`geom_edge_text()` labels edges at their midpoint. `angle_calc = "along"`
+rotates each label along its edge, and the label is mapped from an edge
+attribute like any other aesthetic.
+
+```{r}
+#| fig-height: 4.4
+#| fig-cap: "Edge weights as labels; `angle_calc = \"along\"` aligns them with their edges."
+g3 <- igraph::graph_from_data_frame(
+    data.frame(from = c("a", "b", "c"), to = c("b", "c", "a")),
+    vertices = data.frame(name = c("a", "b", "c"))
+)
+igraph::E(g3)$weight <- c(1, 2, 3)
+
+ggplot(g3, layout = "circular") +
+    geom_edge(color = "grey60", linewidth = .5) +
+    geom_edge_text(aes(label = weight), angle_calc = "along", size = 4) +
+    geom_point(size = 5, color = node_col) +
+    coord_fixed()
+```
+
+## Interactive edges
+
+`geom_edge_interactive()` and `geom_edge_text_interactive()` are `ggiraph`
+variants of the edge layers. They add a `data_id` to every edge, so the plot
+can be passed to `ggiraph::girafe()` and edges can react to the mouse. The
+chunk is shown but not evaluated here: the widget embeds a JavaScript runtime,
+which makes the vignette much larger. Run it in an interactive session to get
+the live plot.
+
+```{r}
+#| fig-height: 4.4
+#| eval: false
+library(ggiraph)
+
+p_int <- ggplot(g3, layout = "circular") +
+    geom_edge_interactive(aes(tooltip = weight), color = "grey65") +
+    geom_edge_text_interactive(aes(label = weight), size = 3.5,
+                               color = "grey20") +
+    ggiraph::geom_point_interactive(
+        aes(tooltip = name, data_id = name),
+        size = 5, color = node_col
+    ) +
+    coord_fixed()
+
+girafe(ggobj = p_int, width_svg = 5, height_svg = 4)
+```
+
+`drag_network()` opens a Tk window for dragging nodes; it is an
+interactive-session helper and is not evaluated while building the vignette.
+
+```{r}
+#| eval: false
+p_drag <- drag_network(p)
+```
+
 ## Layouts
 
 ### Circular layout
@@ -220,13 +340,21 @@ A layout name can be passed directly to `ggplot()`. The circular layout places
 all nodes on a circle; fixing the aspect ratio keeps the circle round.
 
 ```{r}
-#| fig-height: 6.8
-#| fig-cap: "Nodes placed on a circle with `layout = \"circular\"`."
-ggplot(net, layout = "circular") +
+#| fig-height: 5.6
+#| fig-cap: "Nodes on a circle, in vertex order and sorted by degree with `sort.by = \"degree\"`."
+p_circ <- ggplot(net, layout = "circular") +
     geom_edge(color = "grey65", linewidth = .4) +
     geom_point(size = 10, color = node_col) +
     geom_text(aes(label = label), color = "white", size = 2.8, fontface = "bold") +
     coord_fixed()
+
+p_circ_sorted <- ggplot(net, layout = "circular", sort.by = "degree") +
+    geom_edge(color = "grey65", linewidth = .4) +
+    geom_point(size = 10, color = node_col) +
+    geom_text(aes(label = label), color = "white", size = 2.8, fontface = "bold") +
+    coord_fixed()
+
+plot_list(p_circ, p_circ_sorted)
 ```
 
 ### Linear layout
@@ -257,6 +385,64 @@ p2 <- ggplot(g, layout = "linear", sort.by = "degree") +
 
 plot_list(p1, p2, ncol = 1)
 ```
+
+### Fishbone layout
+
+`layout_fishbone()` is intended for glycan trees: edges point from a child to
+its parent, the root is the vertex with out-degree zero, and the optional
+`label` edge attribute gives the linkage position used to order branches.
+`direction` rotates the main chain.
+
+```{r}
+#| fig-height: 4.2
+#| fig-cap: "A small glycan tree laid out with `layout_fishbone()`."
+fish <- igraph::graph_from_data_frame(
+    data.frame(
+        from = c("Gal", "GlcNAc", "Fuc"),
+        to   = c("GlcNAc", "Man", "GlcNAc")
+    ),
+    directed = TRUE
+)
+igraph::E(fish)$label <- c("6", "", "3")
+
+ggplot(fish, layout = layout_fishbone) +
+    geom_edge(color = "grey55", linewidth = .6) +
+    geom_edge_text(aes(label = label), size = 3, color = "grey35") +
+    geom_point(size = 5, color = node_col) +
+    geom_text(aes(label = name), nudge_y = .18, size = 4) +
+    coord_fixed()
+```
+
+### Layout helpers
+
+`graph_layout()` returns the coordinate matrix for any supported layout, and
+`layout_xy()` turns stored `x`/`y` vertex attributes into a layout. The helpers
+are useful when a layout is computed once and reused, or when coordinates come
+from another tool.
+
+```{r}
+#| fig-height: 4.2
+set.seed(123)
+lay <- graph_layout(net, "with_fr")
+
+p1 <- ggplot(net, layout = function(g) lay) +
+    geom_edge(color = "grey65", linewidth = .4) +
+    geom_point(size = 4, color = node_col)
+
+g_xy <- net
+igraph::V(g_xy)$x <- lay[, 1]
+igraph::V(g_xy)$y <- lay[, 2]
+
+p2 <- ggplot(g_xy, layout = layout_xy) +
+    geom_edge(color = "grey65", linewidth = .4) +
+    geom_point(size = 4, color = node_col)
+
+plot_list(p1, p2)
+```
+
+`ggplot.mechgraph()` provides the same interface for `mechgraph` objects; it
+converts the object with `igraph::as.igraph()` and then delegates to
+`ggplot.igraph()`.
 
 ## Network with external data
 
@@ -402,4 +588,31 @@ p10 <- style_fc(
 )
 
 plot_list(p7, p8, p9, p10, ncol = 2, tag_levels = "A")
+```
+
+### Layout and visual options
+
+`showCategory` selects categories by index or name, `categorySizeBy` maps a
+statistic to category size, `color_edge = "category"` colours edges by their
+category, and `circular = TRUE` with `curvature` selects circular arc edges.
+`layout_cnet_category_rail()` is a readable alternative that puts categories
+on a rail and items on an arc. The older `colorEdge`/`circular` arguments and
+`categorySize` (a column name such as `"pvalue"`) remain accepted for
+enrichment results.
+
+```{r}
+#| fig-height: 7.4
+#| fig-cap: "Category selection and sizing, category-coloured edges, circular arcs and the category-rail layout."
+attr(x, "p.adjust") <- c(A = .01, B = .2, C = .05)
+
+p11 <- cnetplot(x, showCategory = c(1, 2),
+                categorySizeBy = ~ -log10(p.adjust),
+                node_label = "category", node_label_size = 3) + no_size + room
+p12 <- cnetplot(x, color_edge = "category", node_label = "none") + no_size + room
+p13 <- cnetplot(x, circular = TRUE, curvature = .2,
+                node_label = "none") + no_size + room
+p14 <- cnetplot(x, layout = layout_cnet_category_rail,
+                node_label = "category", node_label_size = 3) + no_size + room
+
+plot_list(p11, p12, p13, p14, ncol = 2, tag_levels = "A")
 ```

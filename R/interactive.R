@@ -31,7 +31,8 @@
 #' 
 #' girafe(ggobj = p2)
 geom_edge_interactive <- function(mapping=NULL, data=NULL, geom = ggiraph::geom_segment_interactive, ...) {
-    mapping <- aes(data_id = !!rlang::sym(".edge_id"))
+    if (is.null(mapping)) mapping <- aes()
+    mapping <- utils::modifyList(aes(data_id = !!rlang::sym(".edge_id")), mapping)
     geom_edge(mapping = mapping, data = data, geom = geom, ...)
 }
 
@@ -52,7 +53,8 @@ geom_edge_text_interactive <- function(
     angle_calc = "none", 
     label_dodge = NULL, 
     ...) {
-    mapping <- aes(data_id = !!rlang::sym(".edge_id"))
+    if (is.null(mapping)) mapping <- aes()
+    mapping <- utils::modifyList(aes(data_id = !!rlang::sym(".edge_id")), mapping)
     geom_edge_text(
         mapping = mapping, 
         data = data, 

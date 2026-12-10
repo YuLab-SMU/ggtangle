@@ -7,12 +7,14 @@
 drag_network(p, g = NULL)
 }
 \arguments{
-\item{p}{the network diagram as a ggplot/gg/ggraph object.}
+\item{p}{the network diagram created by ggtangle.}
 
-\item{g}{an corresponding igraph object. Default is to extract from the 'ggraph' attribute.}
+\item{g}{an corresponding igraph object. Default is to extract the graph
+from the plot with \code{\link[=get_graph]{get_graph()}}.}
 }
 \value{
-an updated ggplot/gg/ggraph object
+an updated ggtangle network plot. Assign the result to keep the
+new layout: \code{p <- drag_network(p)}.
 }
 \description{
 Drag the nodes of a network to update the layout of the network
@@ -20,12 +22,11 @@ Drag the nodes of a network to update the layout of the network
 \examples{
 \dontrun{
 library(igraph)
-library(ggraph)
 
 flow_info <- data.frame(from = c(1,2,3,3,4,5,6),
                         to = c(5,5,5,6,7,6,7))
-g = graph_from_data_frame(flow_info)
-p <- ggraph(g, layout='nicely') + geom_node_point() + geom_edge_link() 
+g <- graph_from_data_frame(flow_info)
+p <- ggplot(g, layout = layout_nicely) + geom_edge()
 pp <- drag_network(p)
 }
 }

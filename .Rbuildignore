@@ -2,3 +2,7 @@ Makefile
 README.rmd
 ^CRAN-SUBMISSION$
 README.qmd
+^\.quarto-cache($|/)
+^\.quarto-lib($|/)
+^vignettes/.*\.html$
+^vignettes/figure$

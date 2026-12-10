@@ -28,9 +28,11 @@
 \item{mapping}{default aesthetics, default is \code{aes()}.}
 
 \item{layout}{network layout. Supported values are the layout names
-handled by \link{layout_circular}, \link{layout_linear}, \link{layout_fishbone} and other
-ggtangle/igraph layouts, or a custom layout function. Default is
-\code{"nicely"}.}
+handled by \code{\link[=graph_layout]{graph_layout()}} (\code{\link[=layout_circular]{layout_circular()}}, \code{\link[=layout_linear]{layout_linear()}},
+\code{\link[=layout_fishbone]{layout_fishbone()}} and other ggtangle/igraph layouts), or a custom
+layout function. Default is \code{"nicely"}. When the graph already carries
+\code{x} and \code{y} vertex attributes and \code{layout} is omitted, those coordinates
+are used, so a layout computed beforehand is never silently replaced.}
 
 \item{...}{additional parameters passed to the layout function.}
 

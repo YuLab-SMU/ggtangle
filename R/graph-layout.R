@@ -1,3 +1,79 @@
+#' Compute a network layout
+#'
+#' A single entry point for the layouts supported by [ggplot.igraph()].
+#' `layout` may be a layout function, the name of an igraph layout
+#' (`"nicely"`, `"with_fr"`, ...), or one of the ggtangle layouts
+#' (`"circular"`, `"linear"`, `"fishbone"`, ...). A layout that returns a
+#' list with a `layout` component (as some igraph layouts do) is handled.
+#'
+#' @param graph an igraph object.
+#' @param layout a layout function or a layout name.
+#' @param ... additional arguments passed to the layout function.
+#' @return a two-column matrix of node coordinates, in vertex order.
+#' @export
+#' @examples
+#' g <- igraph::make_ring(5)
+#' graph_layout(g, "circular")
+graph_layout <- function(graph, layout = "nicely", ...) {
+    if (!inherits(graph, "igraph")) {
+        stop("`graph` must be an igraph object.", call. = FALSE)
+    }
+    fun <- get_igraph_layout(layout)
+    ## Several igraph layouts (notably layout_nicely()) reuse stored `x`/`y`
+    ## vertex attributes. A layout requested by name must compute fresh
+    ## coordinates; use layout_xy() when the stored coordinates are wanted.
+    if (is.character(layout) && all(c("x", "y") %in% igraph::vertex_attr_names(graph))) {
+        graph <- igraph::delete_vertex_attr(graph, "x")
+        graph <- igraph::delete_vertex_attr(graph, "y")
+    }
+    out <- fun(graph, ...)
+    if (is.list(out)) {
+        out <- out$layout
+    }
+    if (is.null(dim(out)) || ncol(out) < 2) {
+        stop("the layout function must return a matrix with at least two columns.",
+             call. = FALSE)
+    }
+    out <- as.matrix(out)[, 1:2, drop = FALSE]
+    if (nrow(out) != igraph::vcount(graph)) {
+        stop("the layout must return one coordinate per vertex.", call. = FALSE)
+    }
+    colnames(out) <- c("x", "y")
+    out
+}
+
+#' Use vertex coordinates as the network layout
+#'
+#' Read the `x` and `y` vertex attributes and use them as the layout. This is
+#' the layout to pass to [ggplot.igraph()] when coordinates were computed
+#' beforehand, for example by a timeline layout or by another package.
+#'
+#' @param graph an igraph object carrying `x` and `y` vertex attributes.
+#' @param x,y names of the vertex attributes that store the coordinates.
+#' @return a two-column matrix of node coordinates, in vertex order.
+#' @export
+#' @examples
+#' g <- igraph::make_ring(4)
+#' igraph::V(g)$x <- 1:4
+#' igraph::V(g)$y <- c(0, 1, 1, 0)
+#' ggplot(g, layout = layout_xy) + geom_edge() + geom_point()
+layout_xy <- function(graph, x = "x", y = "y") {
+    if (!inherits(graph, "igraph")) {
+        stop("`graph` must be an igraph object.", call. = FALSE)
+    }
+    xv <- igraph::vertex_attr(graph, x)
+    yv <- igraph::vertex_attr(graph, y)
+    if (is.null(xv) || is.null(yv)) {
+        stop(sprintf("vertex attributes `%s` and `%s` are required by layout_xy().",
+                     x, y), call. = FALSE)
+    }
+    out <- cbind(x = as.numeric(xv), y = as.numeric(yv))
+    if (anyNA(out)) {
+        stop("`layout_xy()` found missing vertex coordinates.", call. = FALSE)
+    }
+    out
+}
+
 #' @importFrom rlang caller_env
 #' @importFrom yulab.utils yulab_abort
 as_igraphlayout <- function(type, call = caller_env()) {
@@ -43,6 +119,14 @@ get_igraph_layout <- function(layout) {
 
     if (layout == "layout_linear") {
         return(layout_linear)
+    }
+
+    if (layout == "layout_fishbone") {
+        return(layout_fishbone)
+    }
+
+    if (layout == "layout_cnet_category_rail") {
+        return(layout_cnet_category_rail)
     }
 
     get_fun_from_pkg("igraph", layout)

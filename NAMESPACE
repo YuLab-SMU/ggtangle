@@ -6,6 +6,7 @@ S3method(ggplot,mechgraph)
 S3method(ggplot_add,cnet_label)
 S3method(ggplot_add,layer_edge)
 S3method(ggplot_add,layer_edge_text)
+S3method(ggplot_build,ggtangle)
 export("%<+%")
 export(aes)
 export(arrow)
@@ -20,14 +21,18 @@ export(geom_label)
 export(geom_point)
 export(geom_segment)
 export(geom_text)
+export(get_graph)
 export(ggflow)
 export(ggplot)
 export(ggsave)
+export(graph_layout)
 export(layout_circular)
 export(layout_cnet_category_rail)
 export(layout_fishbone)
 export(layout_linear)
+export(layout_xy)
 export(td_filter)
+export(write_network)
 importFrom(ggfun,
   "%<+%",
   geom_scatter_rect,
@@ -36,12 +41,15 @@ importFrom(ggfun,
 )
 importFrom(ggplot2,
   aes,
+  geom_curve,
   geom_label,
+  geom_path,
   geom_point,
   geom_segment,
   geom_text,
   ggplot,
   ggplot_add,
+  ggplot_build,
   ggsave,
   scale_size
 )
@@ -58,10 +66,13 @@ importFrom(igraph,
   graph_from_data_frame,
   layout_in_circle,
   neighbors,
+  set_edge_attr,
+  set_vertex_attr,
   tk_coords,
   tkplot,
   vertex_attr,
-  vertex_attr_names
+  vertex_attr_names,
+  write_graph
 )
 importFrom(rlang,
   .data,

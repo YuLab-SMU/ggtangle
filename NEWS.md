@@ -1,3 +1,15 @@
+# ggtangle 0.1.6.001
+
++ `get_graph()` extracts the igraph object behind a ggtangle network plot with the drawn layout stored as `x`/`y` vertex attributes, and `write_network()` writes it to GraphML or DOT (2026-12-10, Thu)
++ `drag_network()` now obtains its graph through `get_graph()` instead of the stale `attr(p$data, "graph")` lookup, which returned `NULL` for ggtangle plots (2026-12-10, Thu)
++ `graph_layout()` and `layout_xy()` expose layout computation; `ggplot.igraph()` uses stored `x`/`y` vertex attributes when `layout` is omitted, and an explicitly supplied `layout` now takes precedence instead of being silently overwritten by those attributes (2026-12-03, Thu)
++ `geom_edge()` supports `style = "segment"`, `"curve"` and `"elbow"`; elbow paths carry the arrowhead on the final segment, and `bend`/`bend_spread` control the shared run (2026-12-03, Thu)
++ `geom_edge(trim = "node")` stops both endpoints at an elliptical node boundary using `rx`/`ry` vertex attributes, so arrowheads no longer overlap glyph nodes (2026-12-03, Thu)
++ faceted network plots only draw an edge inside the panel that contains both endpoints, independent of whether the facet is added before or after `geom_edge()`; edge labels follow the same rule (2026-12-03, Thu)
++ `get_igraph_layout()` resolves `layout_fishbone()` and `layout_cnet_category_rail()` by name, and layout names such as `"circular"`/`"linear"` are handled by the same code path (2026-12-03, Thu)
++ `cnetplot(showCategory = c(...))` no longer coerces the selection to logical, and interactive edge layers now keep user aesthetics (`tooltip`, `label`) alongside the edge `data_id` (2026-12-03, Thu)
++ vertical and horizontal `style = "elbow"` edges are drawn as two-point paths, so the arrowhead points at the target instead of taking its direction from a zero-length final segment (2026-12-03, Thu)
+
 # ggtangle 0.1.6
 
 + `ggflow()` now shortens edge endpoints before drawing arrows so arrowheads do not overlap node symbols; `start_shave`, `end_shave` and `type_shave` control the offsets (2026-12-02, Wed)

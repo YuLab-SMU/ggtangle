@@ -15,9 +15,11 @@
 #'   `ggplot.mechgraph` method) to be converted and plotted.
 #' @param mapping default aesthetics, default is `aes()`.
 #' @param layout network layout. Supported values are the layout names
-#'   handled by [layout_circular], [layout_linear], [layout_fishbone] and other
-#'   ggtangle/igraph layouts, or a custom layout function. Default is
-#'   `"nicely"`.
+#'   handled by [graph_layout()] ([layout_circular()], [layout_linear()],
+#'   [layout_fishbone()] and other ggtangle/igraph layouts), or a custom
+#'   layout function. Default is `"nicely"`. When the graph already carries
+#'   `x` and `y` vertex attributes and `layout` is omitted, those coordinates
+#'   are used, so a layout computed beforehand is never silently replaced.
 #' @param ... additional parameters passed to the layout function.
 #' @param environment environment in which to evaluate the mapping, default is
 #'   `parent.frame()`.
@@ -29,34 +31,21 @@ ggplot.igraph <- function(data = NULL,
         environment = parent.frame()
     ) {
     
-    layout <- get_igraph_layout(layout)
-    layout_data <- layout(data, ...)
-    if(is.list(layout_data)) layout_data <- layout_data$layout
-    d <- as.data.frame(layout_data) |> setNames(c("x", "y"))
+    layout_missing <- missing(layout)
+    if (layout_missing && all(c("x", "y") %in% vertex_attr_names(data))) {
+        layout <- layout_xy
+    }
+    d <- as.data.frame(graph_layout(data, layout, ...))
     d$label <- V(data)$name
     if (is.null(d$label)) d$label <- as.character(V(data))
-    
-    # Store ID if available, or create one
-    # igraph usually doesn't have an 'id' attribute by default unless set.
-    # But V(data) is indexable.
-    # We need a reliable way to match edge source/target to node coordinates.
-    # If d$label is used for matching, it must be unique.
-    # If labels are not unique (e.g. multiple "Man" nodes), matching by label fails.
-    # This is the critical bug identified by the user.
-    
-    # We should add an explicit internal ID column.
     d$.ggtangle_id <- as.character(seq_len(nrow(d)))
     
-    # If original graph had names, use them?
-    # But edge list refers to names if present, or indices if not?
-    # igraph::as_edgelist returns names if V(g)$name exists, otherwise indices.
-    # Let's ensure we use indices for matching to be safe against non-unique labels.
-    
-    vnames <- vertex_attr_names(data)
-    if(length(vnames) > 0) {
-        for (vattr in vnames) {
-            d[[vattr]] <- vertex_attr(data, vattr)
-        }
+    # Copy vertex attributes into the plot data. `x` and `y` are reserved
+    # for the layout: copying stored coordinates on top of an explicitly
+    # requested layout would silently ignore the layout.
+    vnames <- setdiff(vertex_attr_names(data), c("x", "y"))
+    for (vattr in vnames) {
+        d[[vattr]] <- vertex_attr(data, vattr)
     }
 
     p <- ggplot(d, aes(.data$x, .data$y)) + theme_nothing() 
@@ -74,17 +63,47 @@ ggplot.igraph <- function(data = NULL,
 ggplot.mechgraph <- function(data = NULL, mapping = aes(), layout = "nicely",
                              ..., environment = parent.frame()) {
     g <- igraph::as.igraph(data)
-    ggplot.igraph(g, mapping = mapping, layout = layout, ...,
-                  environment = environment)
+    if (missing(layout)) {
+        ggplot.igraph(g, mapping = mapping, ..., environment = environment)
+    } else {
+        ggplot.igraph(g, mapping = mapping, layout = layout, ...,
+                      environment = environment)
+    }
 }
 
-#' layer to draw edges of a network
-#' 
+#' Layer to draw edges of a network
+#'
+#' Edges are drawn between the node coordinates stored in the plot data. The
+#' default style is a straight segment. `style = "curve"` draws a quadratic
+#' curve, and `style = "elbow"` draws an orthogonal two-segment path with a
+#' shared horizontal (or vertical) run. Arrowheads are drawn at the end of the
+#' edge, so `arrow` is passed through to the geometry.
+#'
+#' `trim = "node"` shortens both endpoints to the boundary of the node glyph.
+#' It reads `rx` and `ry` vertex attributes (radii in data units) and is meant
+#' for nodes drawn by a glyph layer such as `seqcombo::geom_virus()`. When the
+#' plot is faceted, edges whose two endpoints are not in the same panel are
+#' dropped, and the remaining edges are dispatched to the panel of their
+#' endpoints.
+#'
+#' Supply `geom` to keep full control and restore the previous behaviour
+#' (`geom_segment`, `ggfun::geom_bezier`, `ggiraph::geom_segment_interactive`,
+#' ...); `style`, `trim` and `bend` are then ignored.
+#'
 #' @param mapping aesthetic mapping, default is NULL
 #' @param data data to plot, default is NULL
-#' @param geom geometric layer to draw lines
-#' @param ... additional parameter passed to 'geom'
-#' @return line segments layer
+#' @param style edge style, one of `"segment"`, `"curve"` or `"elbow"`.
+#' @param geom geometric layer to draw lines. When supplied, it overrides
+#'   `style` and the legacy behaviour is used.
+#' @param trim whether to shorten endpoints. `"none"` keeps the endpoints,
+#'   `"node"` trims them to the node glyph using `rx`/`ry` vertex attributes.
+#' @param bend horizontal position of the elbow, between 0 and 1. A single
+#'   value is staggered across edges so that their vertical runs do not
+#'   overlap; a vector is used as is.
+#' @param bend_spread amount of staggering applied to `bend`.
+#' @param ... additional parameters passed to the geom, e.g. `arrow`,
+#'   `curvature`, `start_shave`, `end_shave` and `type_shave`.
+#' @return edge layer
 #' @export
 #' @examples 
 #' flow_info <- data.frame(from = LETTERS[c(1,2,3,3,4,5,6)],
@@ -108,13 +127,21 @@ ggplot.mechgraph <- function(data = NULL, mapping = aes(), layout = "nicely",
 #'     geom_text(aes(label=label), nudge_y = .2) + 
 #'     coord_fixed()
 #'
-geom_edge <- function(mapping=NULL, data=NULL, geom = geom_segment, ...) {
+geom_edge <- function(mapping = NULL, data = NULL,
+                      style = c("segment", "curve", "elbow"),
+                      geom = NULL,
+                      trim = c("none", "node"),
+                      bend = 0.5, bend_spread = 0.08, ...) {
+    style <- match.arg(style)
+    trim <- match.arg(trim)
     structure(
         list(
             mapping = mapping,
             data = data,
+            style = style,
+            trim = trim,
             geom = geom,
-            params = list(...)
+            params = list(bend = bend, bend_spread = bend_spread, ...)
         ),
         class = "layer_edge"
     )    
@@ -198,12 +225,16 @@ get_edge_plot_data <- function(object, plot) {
         }
     }
     
-    d1 <- d[idx1, c("x", "y")]
-    d2 <- d[idx2, c("x", "y")]
+    d1 <- d[idx1, c("x", "y"), drop = FALSE]
+    d2 <- d[idx2, c("x", "y"), drop = FALSE]
     
     names(d2) <- c("x2", "y2")
     dd <- cbind(d1, d2)
     edge_data <- cbind(e, dd)
+    ## Endpoint indices are kept so that node-aware trimming and facet
+    ## filtering can look up node attributes and panel membership.
+    edge_data$.from_idx <- as.integer(idx1)
+    edge_data$.to_idx <- as.integer(idx2)
     if (.check_interactive_attr(object)){
         edge_data$`.edge_id` <- paste0(e[,1], "_", e[,2]) 
     }
@@ -302,49 +333,240 @@ shave_edge_endpoints <- function(edge_data, start_shave = 0, end_shave = 0,
     edge_data
 }
 
-#' @importFrom ggplot2 ggplot_add
+## Names of the variables used by the plot facet, when they can be recovered
+## from the facet object. Expressions that cannot be matched to a data column
+## are ignored so that the layer falls back to the previous behaviour.
+facet_edge_vars <- function(plot) {
+    f <- plot$facet
+    vars <- character()
+    if (inherits(f, "FacetWrap")) {
+        vars <- names(f$params$facets)
+    } else if (inherits(f, "FacetGrid")) {
+        vars <- c(names(f$params$rows), names(f$params$cols))
+    }
+    vars <- vars[!is.na(vars) & nzchar(vars)]
+    vars
+}
+
+## Drop edges whose endpoints are not in the same facet panel, and dispatch
+## the remaining ones to the panel of their endpoints. Only edges that are
+## entirely inside one panel are drawn; a flow that crosses panels has no
+## meaningful line inside either one.
+filter_edges_by_facet <- function(edge_data, plot) {
+    if (is.null(edge_data) || nrow(edge_data) == 0L) return(edge_data)
+    vars <- facet_edge_vars(plot)
+    if (length(vars) == 0L) return(edge_data)
+    d <- plot$data
+    if (is.null(d) || is.null(edge_data$.from_idx)) return(edge_data)
+
+    missing <- setdiff(vars, names(d))
+    if (length(missing) > 0L) {
+        warning(sprintf(
+            "facet variable(s) %s not found in the node data; edges are drawn in every panel.",
+            paste(sQuote(missing), collapse = ", ")
+        ), call. = FALSE)
+        return(edge_data)
+    }
+
+    i1 <- edge_data$.from_idx
+    i2 <- edge_data$.to_idx
+    keep <- rep(TRUE, nrow(edge_data))
+    for (v in vars) {
+        a <- d[[v]][i1]
+        b <- d[[v]][i2]
+        same <- as.character(a) == as.character(b)
+        same[is.na(same)] <- is.na(a)[is.na(same)] & is.na(b)[is.na(same)]
+        keep <- keep & same
+    }
+
+    edge_data <- edge_data[keep, , drop = FALSE]
+    for (v in vars) {
+        edge_data[[v]] <- d[[v]][i1[keep]]
+    }
+    edge_data
+}
+
+## Trim both endpoints to the boundary of an elliptical node glyph. The
+## radii are read from `rx`/`ry` columns (data units), which glyph layers set
+## as vertex attributes before plotting.
+trim_edge_to_nodes <- function(edge_data, plot_data, rx = "rx", ry = "ry") {
+    if (is.null(edge_data) || nrow(edge_data) == 0L) return(edge_data)
+    if (!all(c(rx, ry) %in% names(plot_data))) {
+        stop("`trim = \"node\"` requires `rx` and `ry` columns in the node data.",
+             call. = FALSE)
+    }
+    i1 <- edge_data$.from_idx
+    i2 <- edge_data$.to_idx
+    if (is.null(i1) || is.null(i2)) {
+        stop("`trim = \"node\"` requires edges that come from a graph layout.",
+             call. = FALSE)
+    }
+
+    dx <- edge_data$x2 - edge_data$x
+    dy <- edge_data$y2 - edge_data$y
+    ## Fraction of the full vector at which the ray from the node centre
+    ## reaches the ellipse: (t*dx/rx)^2 + (t*dy/ry)^2 = 1.
+    fraction <- function(rx, ry) {
+        denom <- sqrt((dx / rx)^2 + (dy / ry)^2)
+        f <- ifelse(is.finite(denom) & denom > 0, 1 / denom, 0)
+        f[!is.finite(f)] <- 0
+        pmin(pmax(f, 0), 0.5)
+    }
+
+    f1 <- fraction(plot_data[[rx]][i1], plot_data[[ry]][i1])
+    f2 <- fraction(plot_data[[rx]][i2], plot_data[[ry]][i2])
+    edge_data$x <- edge_data$x + dx * f1
+    edge_data$y <- edge_data$y + dy * f1
+    edge_data$x2 <- edge_data$x2 - dx * f2
+    edge_data$y2 <- edge_data$y2 - dy * f2
+    edge_data
+}
+
+## Expand each edge into a four-point orthogonal path: out, across, in.
+elbow_edge_data <- function(edge_data, bend = 0.5, bend_spread = 0.08) {
+    n <- nrow(edge_data)
+    if (n == 0L) return(edge_data)
+    if (length(bend) == 1L && n > 1L) {
+        bend <- bend + bend_spread * seq(-(n - 1) / 2, (n - 1) / 2, length.out = n)
+    }
+    bend <- rep_len(bend, n)
+    bend <- pmin(pmax(bend, .Machine$double.eps), 1 - .Machine$double.eps)
+    xmid <- edge_data$x + (edge_data$x2 - edge_data$x) * bend
+
+    x <- edge_data$x
+    y <- edge_data$y
+    x2 <- edge_data$x2
+    y2 <- edge_data$y2
+    ## A vertical or horizontal edge has no meaningful elbow. More
+    ## importantly, its four-point path would end in a zero-length segment and
+    ## the arrowhead would have no direction to follow. Draw those edges as a
+    ## two-point path so the arrow always points at the target node.
+    tol <- 1e-8
+    straight <- abs(x2 - x) < tol | abs(y2 - y) < tol
+
+    rows <- lapply(seq_len(n), function(i) {
+        d <- if (straight[i]) {
+            edge_data[rep(i, 2L), , drop = FALSE]
+        } else {
+            edge_data[rep(i, 4L), , drop = FALSE]
+        }
+        if (straight[i]) {
+            d$x <- c(x[i], x2[i])
+            d$y <- c(y[i], y2[i])
+        } else {
+            d$x <- c(x[i], xmid[i], xmid[i], x2[i])
+            d$y <- c(y[i], y[i], y2[i], y2[i])
+        }
+        d$.edge_id <- i
+        d
+    })
+    do.call(rbind, rows)
+}
+
+edge_mapping <- function(object_mapping, default_mapping,
+                         drop = character()) {
+    if (is.null(object_mapping)) return(default_mapping)
+    extra <- object_mapping[setdiff(names(object_mapping), names(default_mapping))]
+    if (length(drop) > 0L) {
+        extra <- extra[setdiff(names(extra), drop)]
+    }
+    utils::modifyList(default_mapping, extra)
+}
+
+#' @importFrom ggplot2 ggplot_add geom_path geom_curve
 #' @importFrom utils modifyList
 #' @method ggplot_add layer_edge
 #' @export 
 ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
     params <- object$params
     edge_data <- get_edge_plot_data(object, plot)
+    edge_data <- filter_edges_by_facet(edge_data, plot)
+
+    if (identical(object$trim, "node")) {
+        edge_data <- trim_edge_to_nodes(edge_data, plot$data)
+    }
+
     start_shave <- if (is.null(params$start_shave)) 0 else params$start_shave
     end_shave <- if (is.null(params$end_shave)) 0 else params$end_shave
     type_shave <- if (is.null(params$type_shave)) "proportion" else params$type_shave
     edge_data <- shave_edge_endpoints(edge_data, start_shave, end_shave, type_shave)
+    if (nrow(edge_data) == 0L) return(plot)
+    edge_data$.edge_id <- seq_len(nrow(edge_data))
     params$data <- edge_data
-    
-    default_mapping <- aes(
-        x=.data$x, y=.data$y, 
-        xend=.data$x2, yend=.data$y2
-    )
 
-    if (is.null(object$mapping)) {
-        params$mapping <- default_mapping
+    special_params <- c("angle_calc", "label_dodge", "start_shave",
+                        "end_shave", "type_shave", "bend", "bend_spread")
+
+    ## A custom geom keeps the legacy behaviour (segment, bezier, interactive).
+    if (!is.null(object$geom)) {
+        default_mapping <- aes(
+            x = .data$x, y = .data$y,
+            xend = .data$x2, yend = .data$y2,
+            group = .data$.edge_id
+        )
+        params$mapping <- edge_mapping(object$mapping, default_mapping)
+
+        if (identical(object$geom, ggfun::geom_bezier) ||
+            identical(object$geom, ggfun::GeomBezier)) {
+            params$data <- circular_bezier_edges(edge_data)
+            params$mapping <- aes(x = .data$x, y = .data$y, group = .data$group)
+            params$curvature <- NULL
+        } else if (!is.null(params$curvature)) {
+            len2 <- (edge_data$x2 - edge_data$x)^2 + (edge_data$y2 - edge_data$y)^2
+            params$data <- edge_data[is.na(len2) | len2 > 0, , drop = FALSE]
+            params$data <- orient_edge_curvature(params$data)
+        }
+
+        geom_params <- params[!names(params) %in% special_params]
+        layer <- do.call(object$geom, geom_params)
+        return(ggplot_add(mark_edge_layer(layer, edge_data), plot, object_name, ...))
+    }
+
+    style <- object$style
+    if (style == "segment" && !is.null(params$curvature)) {
+        style <- "curve"
+    }
+
+    if (style == "elbow") {
+        params$data <- elbow_edge_data(edge_data, params$bend, params$bend_spread)
+        params$mapping <- edge_mapping(
+            object$mapping,
+            aes(x = .data$x, y = .data$y, group = .data$.edge_id),
+            drop = c("x", "y", "xend", "yend", "group")
+        )
+        params$curvature <- NULL
+        geom_params <- params[!names(params) %in% special_params]
+        layer <- do.call(geom_path, geom_params)
+    } else if (style == "curve") {
+        params$mapping <- edge_mapping(
+            object$mapping,
+            aes(x = .data$x, y = .data$y, xend = .data$x2, yend = .data$y2,
+                group = .data$.edge_id)
+        )
+        if (is.null(params$curvature)) params$curvature <- 0.2
+        geom_params <- params[!names(params) %in% special_params]
+        layer <- do.call(geom_curve, geom_params)
     } else {
-        params$mapping <- modifyList(default_mapping, object$mapping)
-    }
-    
-    # A Bezier edge layer receives four control points per edge. This is the
-    # circular arc geometry used by the former ggraph backend.
-    if (identical(object$geom, ggfun::geom_bezier) ||
-        identical(object$geom, ggfun::GeomBezier)) {
-        params$data <- circular_bezier_edges(edge_data)
-        params$mapping <- aes(x = .data$x, y = .data$y, group = .data$group)
-    } else if (!is.null(params$curvature)) {
-        # Backward-compatible geom_curve path for callers that explicitly
-        # supply another curved geom.
-        len2 <- (edge_data$x2 - edge_data$x)^2 + (edge_data$y2 - edge_data$y)^2
-        params$data <- edge_data[is.na(len2) | len2 > 0, , drop = FALSE]
-        params$data <- orient_edge_curvature(params$data)
+        params$mapping <- edge_mapping(
+            object$mapping,
+            aes(x = .data$x, y = .data$y, xend = .data$x2, yend = .data$y2,
+                group = .data$.edge_id)
+        )
+        geom_params <- params[!names(params) %in% special_params]
+        layer <- do.call(geom_segment, geom_params)
     }
 
-    special_params <- c("angle_calc", "label_dodge", "start_shave", "end_shave", "type_shave")
-    geom_params <- params[!names(params) %in% special_params]
-    
-    layer <- do.call(object$geom, geom_params)
-    ggplot_add(layer, plot, object_name, ...)
+    ggplot_add(mark_edge_layer(layer, edge_data), plot, object_name, ...)
+}
+
+## Remember which layers are edge layers and which node rows their endpoints
+## refer to. The facet is often added *after* the edge layer, so panel
+## filtering happens in `ggplot_build.ggtangle()` rather than here.
+mark_edge_layer <- function(layer, edge_data) {
+    layer$ggtangle_edge <- TRUE
+    layer$ggtangle_from_idx <- edge_data$.from_idx
+    layer$ggtangle_to_idx <- edge_data$.to_idx
+    layer
 }
 
 #' @method ggplot_add layer_edge_text
@@ -353,6 +575,9 @@ ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
 ggplot_add.layer_edge_text <- function(object, plot, object_name, ...) {
     params <- object$params
     edge_data <- get_edge_plot_data(object, plot)
+    edge_data <- filter_edges_by_facet(edge_data, plot)
+    if (nrow(edge_data) == 0L) return(plot)
+    edge_data$.edge_id <- seq_len(nrow(edge_data))
     
     # Calculate midpoints and angles
     lbl_data <- edge_data
@@ -372,7 +597,8 @@ ggplot_add.layer_edge_text <- function(object, plot, object_name, ...) {
     
     params$data <- lbl_data
     
-    default_mapping <- aes(x = !!sym("x_mid"), y = !!sym("y_mid"))
+    default_mapping <- aes(x = !!sym("x_mid"), y = !!sym("y_mid"),
+                           group = .data$.edge_id)
     
     # Auto map angle if calculated
     if (!is.null(params$angle_calc) && params$angle_calc == "along") {
@@ -393,7 +619,7 @@ ggplot_add.layer_edge_text <- function(object, plot, object_name, ...) {
     geom_params <- params[!names(params) %in% special_params]
     
     layer <- do.call(object$geom, geom_params)
-    ggplot_add(layer, plot, object_name, ...)
+    ggplot_add(mark_edge_layer(layer, edge_data), plot, object_name, ...)
 }
 
 .check_interactive_attr <- function(x){
