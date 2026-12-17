@@ -1,4 +1,4 @@
-# ggtangle 0.1.6.001
+# ggtangle 0.1.7
 
 + `get_graph()` extracts the igraph object behind a ggtangle network plot with the drawn layout stored as `x`/`y` vertex attributes, and `write_network()` writes it to GraphML or DOT (2026-12-10, Thu)
 + `drag_network()` now obtains its graph through `get_graph()` instead of the stale `attr(p$data, "graph")` lookup, which returned `NULL` for ggtangle plots (2026-12-10, Thu)
