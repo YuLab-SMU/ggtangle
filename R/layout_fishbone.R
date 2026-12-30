@@ -14,9 +14,13 @@
 layout_fishbone <- function(graph, direction = "left", length = 1, angle_sep = 30, ...) {
   # Ensure we have a graph
   if (!inherits(graph, "igraph")) stop("Input must be an igraph object")
-  
+  n_v <- length(igraph::V(graph))
+  if (n_v == 0L) {
+    return(matrix(numeric(0), nrow = 0L, ncol = 2L, dimnames = list(character(0), c("x", "y"))))
+  }
+
   # Initialize coordinates
-  coords <- matrix(0, nrow = length(igraph::V(graph)), ncol = 2)
+  coords <- matrix(0, nrow = n_v, ncol = 2)
   rownames(coords) <- as.character(igraph::V(graph))
   colnames(coords) <- c("x", "y")
   
@@ -48,6 +52,14 @@ layout_fishbone <- function(graph, direction = "left", length = 1, angle_sep = 3
   # Start layout
   base_angle <- get_base_angle(direction)
   
+  edge_labels <- igraph::edge_attr(graph, "label")
+  edge_label_map <- if (!is.null(edge_labels) && igraph::ecount(graph) > 0L) {
+    el <- igraph::as_edgelist(graph, names = FALSE)
+    stats::setNames(as.character(edge_labels), paste(el[, 1L], el[, 2L], sep = "_"))
+  } else {
+    NULL
+  }
+
   # Recursive layout function using vector angles
   layout_node <- function(node, x, y, current_angle) {
     # Set coord
@@ -61,14 +73,15 @@ layout_fishbone <- function(graph, direction = "left", length = 1, angle_sep = 3
     # Get linkages for children
     child_data <- data.frame(id = as.numeric(children), size = 0, linkage = "", stringsAsFactors = FALSE)
     
-    for (i in 1:length(children)) {
+    for (i in seq_along(children)) {
       child <- children[i]
       child_data$size[i] <- get_subtree_size(child)
       
-      # Find edge
-      e_id <- igraph::get_edge_ids(graph, c(as.numeric(child), as.numeric(node)))
-      linkage <- igraph::edge_attr(graph, "label", index = e_id)
-      child_data$linkage[i] <- ifelse(is.null(linkage), "", linkage)
+      # Find edge label in O(1) without igraph version-specific get_edge_ids
+      if (!is.null(edge_label_map)) {
+        val <- unname(edge_label_map[paste(as.integer(child), as.integer(node), sep = "_")])
+        child_data$linkage[i] <- if (length(val) == 0L || is.na(val[1L])) "" else val[1L]
+      }
     }
     
     # Sort children: Main chain preference (largest subtree first)

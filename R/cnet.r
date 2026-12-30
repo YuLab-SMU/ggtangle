@@ -127,7 +127,10 @@ cnetplot.list <- function(
             intersect(gs, keep_genes)
         })
         # Remove empty sets
-        x <- x[sapply(x, length) > 0]
+        x <- x[lengths(x) > 0L]
+    }
+    if (length(x) == 0L || sum(lengths(x)) == 0L) {
+        stop("No non-empty categories remain to plot.", call. = FALSE)
     }
 
     categorySizeQuo <- rlang::enquo(categorySizeBy)
@@ -330,8 +333,6 @@ ggplot_add.cnet_label <- function(object, plot, object_name, ...) {
         params$mapping <- modifyList(default_mapping, object$mapping)
     }
 
-    x <- graph2list(plot$plot_env$data)
-
     if (!is.null(object$data)) {
         d <- object$data
     } else if (length(node_label) > 1) {
@@ -345,6 +346,12 @@ ggplot_add.cnet_label <- function(object, plot, object_name, ...) {
     } else if (node_label == "item") {
         d <- td_filter(!.data$.isCategory)
     } else if (node_label %in% c("exclusive", "share")) {
+        g_obj <- if (exists("graph", envir = plot$plot_env, inherits = FALSE)) {
+            get("graph", envir = plot$plot_env, inherits = FALSE)
+        } else {
+            plot$plot_env$data
+        }
+        x <- if (inherits(g_obj, "igraph")) graph2list(g_obj) else list()
         node_to_label <- lapply(seq_along(x), function(i) {
             j <- x[[i]] %in% unlist(x[-i])
             if (node_label == "exclusive") {
@@ -360,7 +367,7 @@ ggplot_add.cnet_label <- function(object, plot, object_name, ...) {
 
     params$data <- d
 
-    layer <- do.call(geom_text_repel, params) # (aes(label=.data$label), data = d, bg.color="white", bg.r=.1)
+    layer <- do.call(geom_text_repel, params)
     ggplot_add(layer, plot, object_name, ...)
 }
 
@@ -410,7 +417,10 @@ subset_cnet_list <- function(x, showCategory) {
 
     n <- length(x)
     if (length(showCategory) == 1) {
-        showCategory <- seq(showCategory)
+        if (is.na(showCategory) || showCategory <= 0) {
+            return(x[integer(0)])
+        }
+        showCategory <- seq_len(as.integer(showCategory))
     }
 
     if (any(showCategory > n)) {
@@ -421,7 +431,7 @@ subset_cnet_list <- function(x, showCategory) {
         message(msg)
     }
 
-    showCategory <- showCategory[showCategory <= n]
+    showCategory <- showCategory[!is.na(showCategory) & showCategory >= 1 & showCategory <= n]
     return(x[showCategory])
 }
 

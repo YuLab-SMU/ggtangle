@@ -41,13 +41,15 @@ dd <- data.frame(
 g = igraph::graph_from_data_frame(flow_info)
 
 p <- ggplot(g)  + geom_edge_interactive()
-library(ggplot2)
-library(scatterpie)
+if (requireNamespace("scatterpie", quietly = TRUE)) {
+    library(ggplot2)
+    library(scatterpie)
 
-p2 <- p \%<+\% dd +
-    geom_scatterpie(cols = c("v1", "v2", "v3")) +
-    geom_text_interactive(aes(label=label, tooltip = label, data_id = label), nudge_y = .2) +
-    coord_fixed()
+    p2 <- p \%<+\% dd +
+        geom_scatterpie(cols = c("v1", "v2", "v3")) +
+        geom_text_interactive(aes(label=label, tooltip = label, data_id = label), nudge_y = .2) +
+        coord_fixed()
 
-girafe(ggobj = p2)
+    girafe(ggobj = p2)
+}
 }
