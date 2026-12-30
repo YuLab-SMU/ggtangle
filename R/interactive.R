@@ -21,15 +21,17 @@
 #' g = igraph::graph_from_data_frame(flow_info)
 #'
 #' p <- ggplot(g)  + geom_edge_interactive()
-#' library(ggplot2)
-#' library(scatterpie)
+#' if (requireNamespace("scatterpie", quietly = TRUE)) {
+#'     library(ggplot2)
+#'     library(scatterpie)
 #'
-#' p2 <- p %<+% dd +
-#'     geom_scatterpie(cols = c("v1", "v2", "v3")) +
-#'     geom_text_interactive(aes(label=label, tooltip = label, data_id = label), nudge_y = .2) +
-#'     coord_fixed()
-#' 
-#' girafe(ggobj = p2)
+#'     p2 <- p %<+% dd +
+#'         geom_scatterpie(cols = c("v1", "v2", "v3")) +
+#'         geom_text_interactive(aes(label=label, tooltip = label, data_id = label), nudge_y = .2) +
+#'         coord_fixed()
+#'
+#'     girafe(ggobj = p2)
+#' }
 geom_edge_interactive <- function(mapping=NULL, data=NULL, geom = ggiraph::geom_segment_interactive, ...) {
     if (is.null(mapping)) mapping <- aes()
     mapping <- utils::modifyList(aes(data_id = !!rlang::sym(".edge_id")), mapping)

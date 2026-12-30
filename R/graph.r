@@ -48,10 +48,14 @@ ggplot.igraph <- function(data = NULL,
         d[[vattr]] <- vertex_attr(data, vattr)
     }
 
-    p <- ggplot(d, aes(.data$x, .data$y)) + theme_nothing() 
-    
-    assign("graph", data, envir = p$plot_env) 
-    
+    base_mapping <- aes(x = .data$x, y = .data$y)
+    if (!is.null(mapping) && length(mapping) > 0L) {
+        base_mapping <- utils::modifyList(base_mapping, mapping)
+    }
+    p <- ggplot(d, base_mapping, environment = environment) + theme_nothing()
+
+    assign("graph", data, envir = p$plot_env)
+
     class(p) <- c("ggtangle", class(p))
     return(p)
 }
@@ -119,13 +123,15 @@ ggplot.mechgraph <- function(data = NULL, mapping = aes(), layout = "nicely",
 #' g = igraph::graph_from_data_frame(flow_info)
 #' 
 #' p <- ggplot(g)  + geom_edge()
-#' library(ggplot2)
-#' library(scatterpie)
-#' 
-#' p %<+% dd + 
-#'     geom_scatterpie(cols = c("v1", "v2", "v3")) +
-#'     geom_text(aes(label=label), nudge_y = .2) + 
-#'     coord_fixed()
+#' if (requireNamespace("scatterpie", quietly = TRUE)) {
+#'     library(ggplot2)
+#'     library(scatterpie)
+#'
+#'     p %<+% dd +
+#'         geom_scatterpie(cols = c("v1", "v2", "v3")) +
+#'         geom_text(aes(label=label), nudge_y = .2) +
+#'         coord_fixed()
+#' }
 #'
 geom_edge <- function(mapping = NULL, data = NULL,
                       style = c("segment", "curve", "elbow"),
@@ -197,46 +203,94 @@ get_edge_plot_data <- function(object, plot) {
             stop("Graph object not found. Ensure plot was created with ggplot(graph_object).")
         }
     } else {
-        e <- object$data
+        e <- as.data.frame(object$data)
     }
-    
+
     d <- plot$data
-    
-    # Check if edge list uses names (character/factor) or indices (numeric)
-    if (is.character(e[,1]) || is.factor(e[,1])) {
-        if (is.null(d$label)) {
-            stop("Layout data missing 'label' column, cannot match named edges.")
+    if (is.null(d) || ncol(e) < 2L) {
+        stop("Edge data must have at least two endpoint columns.")
+    }
+
+    if (nrow(e) == 0L) {
+        edge_data <- cbind(
+            e,
+            data.frame(
+                x = numeric(0), y = numeric(0),
+                x2 = numeric(0), y2 = numeric(0),
+                .from_idx = integer(0), .to_idx = integer(0)
+            )
+        )
+        if (.check_interactive_attr(object)) {
+            edge_data$`.edge_id` <- character(0)
         }
-        idx1 <- match(as.character(e[,1]), as.character(d$label))
-        idx2 <- match(as.character(e[,2]), as.character(d$label))
-        
-        if (any(is.na(idx1)) | any(is.na(idx2))) {
+        return(edge_data)
+    }
+
+    # Check if edge list uses names (character/factor) or indices (numeric)
+    if (is.character(e[, 1]) || is.factor(e[, 1])) {
+        e1 <- as.character(e[, 1])
+        e2 <- as.character(e[, 2])
+        idx1 <- idx2 <- NULL
+        ## Prefer matching the canonical `name` vertex identifier when present
+        if ("name" %in% names(d) && !is.null(d$name)) {
+            nm <- as.character(d$name)
+            m1 <- match(e1, nm)
+            m2 <- match(e2, nm)
+            if (!anyNA(m1) && !anyNA(m2)) {
+                idx1 <- m1
+                idx2 <- m2
+            }
+        }
+        if (is.null(idx1)) {
+            if (is.null(d$label)) {
+                stop("Layout data missing 'label' column, cannot match named edges.")
+            }
+            lbl <- as.character(d$label)
+            idx1 <- match(e1, lbl)
+            idx2 <- match(e2, lbl)
+        }
+        if (anyNA(idx1) || anyNA(idx2)) {
             stop("Some edge names not found in layout labels.")
         }
     } else {
-        # Match based on indices
-        # e[,1] and e[,2] are 1-based indices from as_edgelist(g, names=FALSE)
-        idx1 <- e[,1]
-        idx2 <- e[,2]
-        
-        # Check if indices are valid
+        raw1 <- as.integer(e[, 1])
+        raw2 <- as.integer(e[, 2])
+        if (anyNA(raw1) || anyNA(raw2) || min(raw1, raw2) < 1L) {
+            stop("Edge indices must be positive 1-based vertex indices.")
+        }
+        ## Map 1-based graph vertex indices via .ggtangle_id when plot$data was reordered
+        if (".ggtangle_id" %in% names(d) && is.null(object$data)) {
+            gid <- suppressWarnings(as.integer(d$.ggtangle_id))
+            if (!anyNA(gid)) {
+                idx1 <- match(raw1, gid)
+                idx2 <- match(raw2, gid)
+                if (anyNA(idx1) || anyNA(idx2)) {
+                    stop("Edge indices exceed node data rows. Mismatch between graph and layout data.")
+                }
+            } else {
+                idx1 <- raw1
+                idx2 <- raw2
+            }
+        } else {
+            idx1 <- raw1
+            idx2 <- raw2
+        }
         if (max(idx1, idx2) > nrow(d)) {
-             stop("Edge indices exceed node data rows. Mismatch between graph and layout data.")
+            stop("Edge indices exceed node data rows. Mismatch between graph and layout data.")
         }
     }
-    
-    d1 <- d[idx1, c("x", "y"), drop = FALSE]
-    d2 <- d[idx2, c("x", "y"), drop = FALSE]
-    
-    names(d2) <- c("x2", "y2")
-    dd <- cbind(d1, d2)
-    edge_data <- cbind(e, dd)
+
+    edge_data <- e
+    edge_data$x <- d$x[idx1]
+    edge_data$y <- d$y[idx1]
+    edge_data$x2 <- d$x[idx2]
+    edge_data$y2 <- d$y[idx2]
     ## Endpoint indices are kept so that node-aware trimming and facet
     ## filtering can look up node attributes and panel membership.
     edge_data$.from_idx <- as.integer(idx1)
     edge_data$.to_idx <- as.integer(idx2)
-    if (.check_interactive_attr(object)){
-        edge_data$`.edge_id` <- paste0(e[,1], "_", e[,2]) 
+    if (.check_interactive_attr(object)) {
+        edge_data$`.edge_id` <- paste0(e[, 1], "_", e[, 2])
     }
     return(edge_data)
 }
@@ -250,7 +304,8 @@ get_edge_plot_data <- function(object, plot) {
 #'
 #' @noRd
 circular_bezier_edges <- function(edge_data) {
-    if (is.null(edge_data) || nrow(edge_data) == 0) return(edge_data)
+    if (is.null(edge_data) || nrow(edge_data) == 0L) return(edge_data)
+    n <- nrow(edge_data)
     cx <- mean(c(edge_data$x, edge_data$x2))
     cy <- mean(c(edge_data$y, edge_data$y2))
     x0 <- edge_data$x - cx
@@ -259,20 +314,25 @@ circular_bezier_edges <- function(edge_data) {
     y1 <- edge_data$y2 - cy
     dx <- x1 - x0
     dy <- y1 - y0
-    half_dist <- sqrt(dx^2 + dy^2) / 2
-    r0 <- sqrt(x0^2 + y0^2)
-    r1 <- sqrt(x1^2 + y1^2)
+    half_dist <- sqrt(dx * dx + dy * dy) * 0.5
+    r0 <- sqrt(x0 * x0 + y0 * y0)
+    r1 <- sqrt(x1 * x1 + y1 * y1)
     f0 <- ifelse(r0 > 0, 1 - half_dist / r0, 1)
     f1 <- ifelse(r1 > 0, 1 - half_dist / r1, 1)
+
+    rep_idx <- rep(seq_len(n), each = 4L)
     out <- data.frame(
-        x = c(edge_data$x, cx + x0 * f0, cx + x1 * f1, edge_data$x2),
-        y = c(edge_data$y, cy + y0 * f0, cy + y1 * f1, edge_data$y2),
-        group = rep(seq_len(nrow(edge_data)), 4)
+        x = as.vector(rbind(edge_data$x, cx + x0 * f0, cx + x1 * f1, edge_data$x2)),
+        y = as.vector(rbind(edge_data$y, cy + y0 * f0, cy + y1 * f1, edge_data$y2)),
+        group = rep_idx
     )
-    out <- out[order(out$group, rep(1:4, each = nrow(edge_data))), , drop = FALSE]
-    extras <- edge_data[rep(seq_len(nrow(edge_data)), each = 4),
-        setdiff(names(edge_data), c("x", "y", "x2", "y2")), drop = FALSE]
-    cbind(out, extras)
+    extra_cols <- setdiff(names(edge_data), c("x", "y", "x2", "y2"))
+    if (length(extra_cols) > 0L) {
+        extras <- edge_data[rep_idx, extra_cols, drop = FALSE]
+        out <- cbind(out, extras)
+    }
+    rownames(out) <- NULL
+    out
 }
 
 #' Reverse edge endpoints so a single curvature value bows every edge outward
@@ -285,10 +345,14 @@ circular_bezier_edges <- function(edge_data) {
 #' so edges with `(dy, -dx) %*% out < 0` are reversed to bulge outward.
 #'
 #' @param edge_data data.frame with columns `x`, `y`, `x2`, `y2`
+#' @param directed logical; when `TRUE`, endpoint direction is preserved so
+#'   arrowheads continue to point from source to target.
 #' @return data.frame with some rows' endpoints swapped
 #' @noRd
-orient_edge_curvature <- function(edge_data) {
-    if (is.null(edge_data) || nrow(edge_data) == 0) return(edge_data)
+orient_edge_curvature <- function(edge_data, directed = FALSE) {
+    if (isTRUE(directed) || is.null(edge_data) || nrow(edge_data) == 0L) {
+        return(edge_data)
+    }
     cx <- mean(c(edge_data$x, edge_data$x2))
     cy <- mean(c(edge_data$y, edge_data$y2))
     dx <- edge_data$x2 - edge_data$x
@@ -333,55 +397,100 @@ shave_edge_endpoints <- function(edge_data, start_shave = 0, end_shave = 0,
     edge_data
 }
 
-## Names of the variables used by the plot facet, when they can be recovered
-## from the facet object. Expressions that cannot be matched to a data column
-## are ignored so that the layer falls back to the previous behaviour.
-facet_edge_vars <- function(plot) {
+facet_edge_quos <- function(plot) {
     f <- plot$facet
-    vars <- character()
     if (inherits(f, "FacetWrap")) {
-        vars <- names(f$params$facets)
-    } else if (inherits(f, "FacetGrid")) {
-        vars <- c(names(f$params$rows), names(f$params$cols))
+        return(f$params$facets)
+    }
+    if (inherits(f, "FacetGrid")) {
+        return(c(f$params$rows, f$params$cols))
+    }
+    NULL
+}
+
+## Names of the variables used by the plot facet, when they can be recovered
+## from the facet object.
+facet_edge_vars <- function(plot) {
+    quos <- facet_edge_quos(plot)
+    if (length(quos) == 0L) return(character())
+    vars <- unique(unlist(lapply(quos, function(q) {
+        all.vars(rlang::quo_get_expr(q))
+    }), use.names = FALSE))
+    if (length(vars) == 0L) {
+        vars <- names(quos)
     }
     vars <- vars[!is.na(vars) & nzchar(vars)]
     vars
 }
 
 ## Drop edges whose endpoints are not in the same facet panel, and dispatch
-## the remaining ones to the panel of their endpoints. Only edges that are
-## entirely inside one panel are drawn; a flow that crosses panels has no
-## meaningful line inside either one.
+## the remaining ones to the panel of their endpoints. Supports both plain
+## column facets (`~ grp`) and expression facets (`~ factor(grp, levels = ...)`).
 filter_edges_by_facet <- function(edge_data, plot) {
-    if (is.null(edge_data) || nrow(edge_data) == 0L) return(edge_data)
-    vars <- facet_edge_vars(plot)
-    if (length(vars) == 0L) return(edge_data)
+    if (is.null(edge_data)) return(edge_data)
+    quos <- facet_edge_quos(plot)
+    if (length(quos) == 0L) return(edge_data)
     d <- plot$data
-    if (is.null(d) || is.null(edge_data$.from_idx)) return(edge_data)
+    if (is.null(d) || is.null(edge_data$.from_idx) || is.null(edge_data$.to_idx)) {
+        return(edge_data)
+    }
 
-    missing <- setdiff(vars, names(d))
-    if (length(missing) > 0L) {
+    n_nodes <- nrow(d)
+    eval_vals <- vector("list", length(quos))
+    missing_vars <- character()
+    for (k in seq_along(quos)) {
+        q <- quos[[k]]
+        val <- tryCatch(rlang::eval_tidy(q, data = d), error = function(e) NULL)
+        if (is.null(val) || length(val) != n_nodes) {
+            q_vars <- all.vars(rlang::quo_get_expr(q))
+            miss_k <- setdiff(q_vars, names(d))
+            if (length(miss_k) == 0L) miss_k <- names(quos)[k]
+            missing_vars <- c(missing_vars, miss_k)
+        } else {
+            eval_vals[[k]] <- val
+        }
+    }
+
+    if (length(missing_vars) > 0L) {
+        missing_vars <- unique(missing_vars[!is.na(missing_vars) & nzchar(missing_vars)])
         warning(sprintf(
             "facet variable(s) %s not found in the node data; edges are drawn in every panel.",
-            paste(sQuote(missing), collapse = ", ")
+            paste(sQuote(missing_vars), collapse = ", ")
         ), call. = FALSE)
+        return(edge_data)
+    }
+
+    cols_to_copy <- unique(intersect(
+        c(names(quos), unlist(lapply(quos, function(q) all.vars(rlang::quo_get_expr(q))), use.names = FALSE)),
+        names(d)
+    ))
+
+    if (nrow(edge_data) == 0L) {
+        for (v in cols_to_copy) {
+            edge_data[[v]] <- d[[v]][integer(0)]
+        }
         return(edge_data)
     }
 
     i1 <- edge_data$.from_idx
     i2 <- edge_data$.to_idx
     keep <- rep(TRUE, nrow(edge_data))
-    for (v in vars) {
-        a <- d[[v]][i1]
-        b <- d[[v]][i2]
+    for (k in seq_along(eval_vals)) {
+        val <- eval_vals[[k]]
+        a <- val[i1]
+        b <- val[i2]
         same <- as.character(a) == as.character(b)
-        same[is.na(same)] <- is.na(a)[is.na(same)] & is.na(b)[is.na(same)]
+        na_same <- is.na(same)
+        if (any(na_same)) {
+            same[na_same] <- is.na(a[na_same]) & is.na(b[na_same])
+        }
         keep <- keep & same
     }
 
     edge_data <- edge_data[keep, , drop = FALSE]
-    for (v in vars) {
-        edge_data[[v]] <- d[[v]][i1[keep]]
+    i1_keep <- i1[keep]
+    for (v in cols_to_copy) {
+        edge_data[[v]] <- d[[v]][i1_keep]
     }
     edge_data
 }
@@ -443,24 +552,38 @@ elbow_edge_data <- function(edge_data, bend = 0.5, bend_spread = 0.08) {
     ## two-point path so the arrow always points at the target node.
     tol <- 1e-8
     straight <- abs(x2 - x) < tol | abs(y2 - y) < tol
+    straight[is.na(straight)] <- TRUE
 
-    rows <- lapply(seq_len(n), function(i) {
-        d <- if (straight[i]) {
-            edge_data[rep(i, 2L), , drop = FALSE]
-        } else {
-            edge_data[rep(i, 4L), , drop = FALSE]
-        }
-        if (straight[i]) {
-            d$x <- c(x[i], x2[i])
-            d$y <- c(y[i], y2[i])
-        } else {
-            d$x <- c(x[i], xmid[i], xmid[i], x2[i])
-            d$y <- c(y[i], y[i], y2[i], y2[i])
-        }
-        d$.edge_id <- i
-        d
-    })
-    do.call(rbind, rows)
+    counts <- ifelse(straight, 2L, 4L)
+    rep_idx <- rep.int(seq_len(n), counts)
+    out <- edge_data[rep_idx, , drop = FALSE]
+    ends <- cumsum(counts)
+    starts <- ends - counts + 1L
+
+    st_i <- which(straight)
+    if (length(st_i) > 0L) {
+        s1 <- starts[st_i]
+        out$x[s1] <- x[st_i]
+        out$x[s1 + 1L] <- x2[st_i]
+        out$y[s1] <- y[st_i]
+        out$y[s1 + 1L] <- y2[st_i]
+    }
+    el_i <- which(!straight)
+    if (length(el_i) > 0L) {
+        s1 <- starts[el_i]
+        out$x[s1] <- x[el_i]
+        out$x[s1 + 1L] <- xmid[el_i]
+        out$x[s1 + 2L] <- xmid[el_i]
+        out$x[s1 + 3L] <- x2[el_i]
+        out$y[s1] <- y[el_i]
+        out$y[s1 + 1L] <- y[el_i]
+        out$y[s1 + 2L] <- y2[el_i]
+        out$y[s1 + 3L] <- y2[el_i]
+    }
+
+    out$.edge_id <- rep_idx
+    rownames(out) <- NULL
+    out
 }
 
 edge_mapping <- function(object_mapping, default_mapping,
@@ -480,7 +603,6 @@ edge_mapping <- function(object_mapping, default_mapping,
 ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
     params <- object$params
     edge_data <- get_edge_plot_data(object, plot)
-    edge_data <- filter_edges_by_facet(edge_data, plot)
 
     if (identical(object$trim, "node")) {
         edge_data <- trim_edge_to_nodes(edge_data, plot$data)
@@ -509,17 +631,27 @@ ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
         if (identical(object$geom, ggfun::geom_bezier) ||
             identical(object$geom, ggfun::GeomBezier)) {
             params$data <- circular_bezier_edges(edge_data)
-            params$mapping <- aes(x = .data$x, y = .data$y, group = .data$group)
+            params$mapping <- edge_mapping(
+                object$mapping,
+                aes(x = .data$x, y = .data$y, group = .data$group),
+                drop = c("x", "y", "xend", "yend", "group")
+            )
             params$curvature <- NULL
         } else if (!is.null(params$curvature)) {
             len2 <- (edge_data$x2 - edge_data$x)^2 + (edge_data$y2 - edge_data$y)^2
-            params$data <- edge_data[is.na(len2) | len2 > 0, , drop = FALSE]
-            params$data <- orient_edge_curvature(params$data)
+            params$data <- edge_data[!is.na(len2) & len2 > 0, , drop = FALSE]
+            if (nrow(params$data) == 0L) return(plot)
+            params$data <- orient_edge_curvature(
+                params$data,
+                directed = !is.null(params$arrow)
+            )
         }
 
+        raw_df <- params$data
+        params$data <- make_edge_data_fn(raw_df)
         geom_params <- params[!names(params) %in% special_params]
         layer <- do.call(object$geom, geom_params)
-        return(ggplot_add(mark_edge_layer(layer, edge_data), plot, object_name, ...))
+        return(ggplot_add(mark_edge_layer(layer, raw_df), plot, object_name, ...))
     }
 
     style <- object$style
@@ -528,7 +660,8 @@ ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
     }
 
     if (style == "elbow") {
-        params$data <- elbow_edge_data(edge_data, params$bend, params$bend_spread)
+        raw_df <- elbow_edge_data(edge_data, params$bend, params$bend_spread)
+        params$data <- make_edge_data_fn(raw_df)
         params$mapping <- edge_mapping(
             object$mapping,
             aes(x = .data$x, y = .data$y, group = .data$.edge_id),
@@ -538,6 +671,10 @@ ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
         geom_params <- params[!names(params) %in% special_params]
         layer <- do.call(geom_path, geom_params)
     } else if (style == "curve") {
+        len2 <- (edge_data$x2 - edge_data$x)^2 + (edge_data$y2 - edge_data$y)^2
+        raw_df <- edge_data[!is.na(len2) & len2 > 0, , drop = FALSE]
+        if (nrow(raw_df) == 0L) return(plot)
+        params$data <- make_edge_data_fn(raw_df)
         params$mapping <- edge_mapping(
             object$mapping,
             aes(x = .data$x, y = .data$y, xend = .data$x2, yend = .data$y2,
@@ -547,6 +684,8 @@ ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
         geom_params <- params[!names(params) %in% special_params]
         layer <- do.call(geom_curve, geom_params)
     } else {
+        raw_df <- edge_data
+        params$data <- make_edge_data_fn(raw_df)
         params$mapping <- edge_mapping(
             object$mapping,
             aes(x = .data$x, y = .data$y, xend = .data$x2, yend = .data$y2,
@@ -556,12 +695,11 @@ ggplot_add.layer_edge <- function(object, plot, object_name, ...) {
         layer <- do.call(geom_segment, geom_params)
     }
 
-    ggplot_add(mark_edge_layer(layer, edge_data), plot, object_name, ...)
+    ggplot_add(mark_edge_layer(layer, raw_df), plot, object_name, ...)
 }
 
 ## Remember which layers are edge layers and which node rows their endpoints
-## refer to. The facet is often added *after* the edge layer, so panel
-## filtering happens in `ggplot_build.ggtangle()` rather than here.
+## refer to.
 mark_edge_layer <- function(layer, edge_data) {
     layer$ggtangle_edge <- TRUE
     layer$ggtangle_from_idx <- edge_data$.from_idx
@@ -570,12 +708,10 @@ mark_edge_layer <- function(layer, edge_data) {
 }
 
 #' @method ggplot_add layer_edge_text
-#' @export 
-#' @importFrom rlang sym
+#' @export
 ggplot_add.layer_edge_text <- function(object, plot, object_name, ...) {
     params <- object$params
     edge_data <- get_edge_plot_data(object, plot)
-    edge_data <- filter_edges_by_facet(edge_data, plot)
     if (nrow(edge_data) == 0L) return(plot)
     edge_data$.edge_id <- seq_len(nrow(edge_data))
     
@@ -592,19 +728,16 @@ ggplot_add.layer_edge_text <- function(object, plot, object_name, ...) {
         lbl_data$angle <- 0
     }
     
-    # Dodge (placeholder logic)
-    # if (!is.null(params$label_dodge)) { ... }
+    params$data <- make_edge_data_fn(lbl_data)
     
-    params$data <- lbl_data
-    
-    default_mapping <- aes(x = !!sym("x_mid"), y = !!sym("y_mid"),
+    default_mapping <- aes(x = .data$x_mid, y = .data$y_mid,
                            group = .data$.edge_id)
     
     # Auto map angle if calculated
     if (!is.null(params$angle_calc) && params$angle_calc == "along") {
         # Check if user already mapped angle
         if (is.null(object$mapping) || !"angle" %in% names(object$mapping)) {
-             default_mapping <- modifyList(default_mapping, aes(angle = !!sym("angle")))
+             default_mapping <- modifyList(default_mapping, aes(angle = .data$angle))
         }
     }
 
@@ -619,7 +752,7 @@ ggplot_add.layer_edge_text <- function(object, plot, object_name, ...) {
     geom_params <- params[!names(params) %in% special_params]
     
     layer <- do.call(object$geom, geom_params)
-    ggplot_add(mark_edge_layer(layer, edge_data), plot, object_name, ...)
+    ggplot_add(mark_edge_layer(layer, lbl_data), plot, object_name, ...)
 }
 
 .check_interactive_attr <- function(x){

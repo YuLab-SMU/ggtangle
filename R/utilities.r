@@ -22,7 +22,8 @@ list2graph <- function(inputList, directed = FALSE) {
 
 graph2list <- function(graph) {
     e <- as_edgelist(graph)
-    split(e[,2], e[,1])
+    if (nrow(e) == 0L) return(list())
+    split(e[, 2], e[, 1])
 }
 
 ##' Convert a list of gene IDs to data.frame object.
@@ -33,13 +34,21 @@ graph2list <- function(graph) {
 ##' @return a data.frame object.
 ##' @noRd
 list2df <- function(inputList) {
-    # ldf <- lapply(1:length(inputList), function(i) {
-    ldf <- lapply(seq_len(length(inputList)), function(i) {
-        data.frame(categoryID=rep(names(inputList[i]),
-                                  length(inputList[[i]])),
-                   Gene=inputList[[i]])
-    })
-
-    do.call('rbind', ldf)
+    if (length(inputList) == 0L) {
+        return(data.frame(categoryID = character(0), Gene = character(0),
+                          stringsAsFactors = FALSE))
+    }
+    lens <- lengths(inputList)
+    nms <- names(inputList)
+    if (is.null(nms)) {
+        nms <- as.character(seq_along(inputList))
+    }
+    genes <- unlist(inputList, use.names = FALSE)
+    if (is.null(genes)) genes <- character(0)
+    data.frame(
+        categoryID = rep.int(as.character(nms), lens),
+        Gene = as.character(genes),
+        stringsAsFactors = FALSE
+    )
 }
 

@@ -76,8 +76,7 @@ importFrom(igraph,
 )
 importFrom(rlang,
   .data,
-  caller_env,
-  sym
+  caller_env
 )
 importFrom(stats,setNames)
 importFrom(utils,modifyList)

@@ -92,6 +92,9 @@ as_igraphlayout <- function(type, call = caller_env()) {
 }
 
 is_igraphlayout <- function(type) {
+    if (!is.character(type) || length(type) != 1L || is.na(type)) {
+        return(FALSE)
+    }
     if (type %in% igraph_layouts) {
         return(TRUE)
     } else {
@@ -108,6 +111,15 @@ is_igraphlayout <- function(type) {
 get_igraph_layout <- function(layout) {
     if (is.function(layout)) {
         return(layout)
+    }
+    if ((is.matrix(layout) || is.data.frame(layout)) && ncol(layout) >= 2L) {
+        mat <- as.matrix(layout)[, 1:2, drop = FALSE]
+        storage.mode(mat) <- "double"
+        return(function(graph, ...) mat)
+    }
+    if (!is.character(layout) || length(layout) != 1L || is.na(layout)) {
+        stop("`layout` must be a layout function, a 2-column coordinate matrix/data.frame, or a single layout name.",
+             call. = FALSE)
     }
     if (is_igraphlayout(layout)) {
         layout <- as_igraphlayout(layout)
@@ -172,9 +184,12 @@ layout_circular <- function(graph, sort.by = NULL, ...) {
 #' @export
 #' @author Guangchuang Yu
 layout_linear <- function(graph, sort.by = NULL, ...) {
+    N <- length(V(graph))
+    if (N == 0L) {
+        return(matrix(numeric(0), nrow = 0L, ncol = 2L))
+    }
     if (is.null(sort.by)) {
-        N <- length(V(graph))
-        return(matrix(c(1:N, rep(0, N)), ncol = 2))
+        return(matrix(c(as.numeric(seq_len(N)), rep(0, N)), ncol = 2L))
     }
 
     if (sort.by == "degree") {
@@ -185,15 +200,14 @@ layout_linear <- function(graph, sort.by = NULL, ...) {
 
     if (is.null(v)) {
         warning("sort.by attribute not found, using default order")
-        N <- length(V(graph))
-        return(matrix(c(1:N, rep(0, N)), ncol = 2))
+        return(matrix(c(as.numeric(seq_len(N)), rep(0, N)), ncol = 2L))
     }
 
     ord <- order(v, decreasing = TRUE)
     x <- numeric(length(ord))
-    x[ord] <- 1:length(ord)
+    x[ord] <- seq_along(ord)
 
-    matrix(c(x, rep(0, length(x))), ncol = 2)
+    matrix(c(x, rep(0, length(x))), ncol = 2L)
 }
 
 

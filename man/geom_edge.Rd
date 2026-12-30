@@ -73,12 +73,14 @@ dd <- data.frame(
 g = igraph::graph_from_data_frame(flow_info)
 
 p <- ggplot(g)  + geom_edge()
-library(ggplot2)
-library(scatterpie)
+if (requireNamespace("scatterpie", quietly = TRUE)) {
+    library(ggplot2)
+    library(scatterpie)
 
-p \%<+\% dd + 
-    geom_scatterpie(cols = c("v1", "v2", "v3")) +
-    geom_text(aes(label=label), nudge_y = .2) + 
-    coord_fixed()
+    p \%<+\% dd +
+        geom_scatterpie(cols = c("v1", "v2", "v3")) +
+        geom_text(aes(label=label), nudge_y = .2) +
+        coord_fixed()
+}
 
 }

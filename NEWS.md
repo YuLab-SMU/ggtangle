@@ -1,3 +1,11 @@
+# ggtangle 0.1.7.001
+
++ `ggplot.igraph()` now honors user `mapping` aesthetics and `environment` instead of discarding them, and `graph_layout()` accepts 2-column numeric coordinate matrices/data.frames directly (2026-12-30, Wed)
++ `geom_edge()` preserves user aesthetics (`color`, `alpha`, `linetype`, `linewidth`, `tooltip`) on `ggfun::geom_bezier` circular arcs (`cnetplot(..., circular = TRUE, curvature = 0.2, color_edge = "category")`), filters zero-length/self-loop chords in `style = "curve"`, and keeps directed arrowheads pointing from source to target under `orient_edge_curvature()` (2026-12-30, Wed)
++ `ggplot_build.ggtangle()` filters cross-panel edges via function-valued layer `data` before scale training without mutating the source plot, fixing faceted networks with discrete edge aesthetics, `style = "elbow"`, `geom_edge_text()`, expression facets, and `scales = "free"` on `ggplot2 4.0` S7 layers (2026-12-30, Wed)
++ `get_edge_plot_data()` handles 0-edge/isolated-node graphs without `-Inf` warnings, matches named edges against canonical `name` before `label`, and tracks `.ggtangle_id` across reordered node tables; `layout_fishbone()` precomputes an `O(E)` edge-label lookup compatible with both `igraph` 1.x and 2.x; `layout_linear()`, `subset_cnet_list(showCategory = 0)`, and `geom_cnet_label()` handle degenerate inputs cleanly (2026-12-30, Wed)
++ vectorized `elbow_edge_data()`, `circular_bezier_edges()`, and `list2df()` by removing per-edge `lapply` + `rbind` and `order()` bottlenecks (2026-12-30, Wed)
+
 # ggtangle 0.1.7
 
 + `get_graph()` extracts the igraph object behind a ggtangle network plot with the drawn layout stored as `x`/`y` vertex attributes, and `write_network()` writes it to GraphML or DOT (2026-12-10, Thu)
